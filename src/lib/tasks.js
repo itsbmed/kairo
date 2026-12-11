@@ -1,8 +1,8 @@
 // Request model and pure helpers. No Vue, no DOM, so everything here is covered by `npm test`.
 
 export const STATUSES = ['Inbox', 'In progress', 'Waiting', 'Done']
-export const PRIORITIES = ['High', 'Medium', 'Low']
-const PRIORITY_RANK = { High: 0, Medium: 1, Low: 2 }
+export const PRIORITIES = ['Extra high', 'High', 'Medium', 'Normal', 'Low']
+const PRIORITY_RANK = { 'Extra high': 0, High: 1, Medium: 2, Normal: 3, Low: 4 }
 
 export const statusKey = (status) => status.toLowerCase().replace(' ', '-')
 
@@ -35,6 +35,7 @@ export function normalizeTask(raw, now = Date.now()) {
     : []
   t.createdAt = raw.createdAt ?? (typeof raw.id === 'number' && raw.id > 1e12 ? raw.id : now)
   t.updatedAt = raw.updatedAt ?? t.createdAt
+  t.activityDate = raw.activityDate || localDate(new Date(t.createdAt))
   for (const key of ['title', 'description', 'projectId', 'date', 'tag']) t[key] = String(t[key] ?? '')
   return t
 }

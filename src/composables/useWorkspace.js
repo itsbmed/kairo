@@ -55,6 +55,7 @@ function updateTask(id, fields) {
   if (i === -1) return
   const prev = data.value.tasks[i]
   const next = { ...prev, ...fields, updatedAt: Date.now() }
+  if (next.status !== prev.status) next.activityDate = localDate()
   // Remember where a task came from, so un-completing puts it back there.
   if (next.status === 'Done' && prev.status !== 'Done') next.prevStatus = prev.status
   data.value.tasks[i] = next

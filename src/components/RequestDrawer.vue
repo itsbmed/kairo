@@ -2,7 +2,7 @@
 // Side panel for creating and editing a request. Works on a copy, so Cancel really cancels.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Check, Plus, Trash2, X } from 'lucide-vue-next'
-import { PRIORITIES, STATUSES, addDays, blankTask, newId, statusKey, validateTask } from '../lib/tasks.js'
+import { PRIORITIES, STATUSES, addDays, blankTask, daysBetween, localDate, newId, statusKey, validateTask } from '../lib/tasks.js'
 import { useWorkspace } from '../composables/useWorkspace.js'
 import { useToday } from '../composables/useToday.js'
 
@@ -16,7 +16,7 @@ const { tags, agencies, projectsOf } = useWorkspace()
 const today = useToday()
 
 // Plain JSON copy: the store's records are reactive proxies, which structuredClone can't copy.
-const form = ref(JSON.parse(JSON.stringify(props.task ?? { ...blankTask(), ...props.defaults })))
+const form = ref(JSON.parse(JSON.stringify(props.task ?? { ...blankTask(), activityDate: today.value, ...props.defaults })))
 const original = JSON.stringify(form.value)
 const dirty = computed(() => JSON.stringify(form.value) !== original)
 
@@ -27,6 +27,9 @@ const panel = ref(null)
 const titleInput = ref(null)
 const newStep = ref('')
 const done = computed(() => form.value.steps.filter((s) => s.done).length)
+
+const deadlineDays = computed(() => form.value.date ? daysBetween(today.value, form.value.date) : null)
+const totalDays = computed(() => form.value.date ? daysBetween(localDate(new Date(props.task?.createdAt ?? Date.now())), form.value.date) : null)
 
 const quickDates = computed(() => [
   { label: 'Today', value: today.value },
@@ -167,7 +170,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
               type="button"
               role="radio"
               :aria-checked="form.priority === p"
-              :class="[p.toLowerCase(), { on: form.priority === p }]"
+              :class="[p.toLowerCase().replaceAll(' ', '-'), { on: form.priority === p }]"
               @click="form.priority = p"
             >
               {{ p }}
@@ -188,13 +191,19 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
             <span v-if="errors.projectId" class="error">{{ errors.projectId }}</span>
           </label>
           <div class="field">
-            <label class="label" for="kairo-due">Due date</label>
+            <label class="label" for="kairo-due">Deadline</label>
             <input id="kairo-due" v-model="form.date" class="input" type="date" />
+            <p v-if="form.date" class="deadline-info">{{ deadlineDays < 0 ? `${-deadlineDays} days overdue` : deadlineDays === 0 ? "Due today" : `${deadlineDays} days remaining` }} · {{ totalDays }} days from creation to deadline</p>
             <div class="quick">
               <button v-for="q in quickDates" :key="q.label" type="button" :class="{ on: form.date === q.value }" @click="form.date = q.value">{{ q.label }}</button>
               <button v-if="form.date" type="button" @click="form.date = ''">Clear</button>
             </div>
           </div>
+          <label class="field">
+            <span class="label">Activity date</span>
+            <input v-model="form.activityDate" class="input" type="date" />
+            <small class="date-help">Starts on creation; updates when status changes.</small>
+          </label>
           <label class="field">
             <span class="label">Type</span>
             <input v-model="form.tag" class="input" list="kairo-tags" placeholder="e.g. Feedback" />
@@ -392,6 +401,7 @@ header small {
   font-weight: 600;
 }
 
+.prio .extra-high.on,
 .prio .high.on {
   background: var(--danger-soft);
   color: var(--danger);
@@ -417,6 +427,8 @@ header small {
 .wide {
   grid-column: 1 / -1;
 }
+
+.deadline-info, .date-help { margin: 0; color: var(--text-soft); font-size: 12px; line-height: 1.4; }
 
 .quick {
   display: flex;

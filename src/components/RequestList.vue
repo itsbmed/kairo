@@ -57,7 +57,7 @@ const progress = (t) => t.steps.filter((s) => s.done).length
         </div>
         <div class="status"><StatusPicker :status="t.status" :label="`Status of ${t.title}`" @change="emit('status', t, $event)" /></div>
         <div class="prio"><PriorityBadge :priority="t.priority" /></div>
-        <div class="due-cell"><DueChip :date="t.date" :done="t.status === 'Done'" /></div>
+        <div class="due-cell"><DueChip :date="t.date" :priority="t.priority" :done="t.status === 'Done'" /></div>
       </li>
     </TransitionGroup>
     <slot />

@@ -80,7 +80,7 @@ function drop(status) {
               <span>{{ t.place.agency?.single ? t.place.agency.name : t.place.project?.name }}</span>
             </span>
             <span v-else></span>
-            <DueChip v-if="t.date" :date="t.date" :done="t.status === 'Done'" compact />
+            <DueChip v-if="t.date" :date="t.date" :priority="t.priority" :done="t.status === 'Done'" compact />
           </footer>
         </article>
       </TransitionGroup>

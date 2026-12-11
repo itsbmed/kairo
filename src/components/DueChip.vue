@@ -1,18 +1,23 @@
 <script setup>
 import { computed } from 'vue'
 import { CalendarDays } from 'lucide-vue-next'
-import { dueInfo } from '../lib/tasks.js'
+import { daysBetween, dueInfo } from '../lib/tasks.js'
 import { useToday } from '../composables/useToday.js'
 
-const props = defineProps({ date: String, done: Boolean, compact: Boolean })
+const props = defineProps({ date: String, done: Boolean, compact: Boolean, priority: String })
 const today = useToday()
+const remaining = computed(() => {
+  if (!props.date || props.done || !['High', 'Extra high'].includes(props.priority)) return ''
+  const days = daysBetween(today.value, props.date)
+  return days < 0 ? `${-days}d overdue` : days === 0 ? 'Due today' : `${days}d left`
+})
 const info = computed(() => dueInfo(props.date, today.value, props.done))
 </script>
 
 <template>
   <span class="due" :class="[info.tone, { compact }]" :title="date || undefined">
     <CalendarDays v-if="!compact" :size="14" aria-hidden="true" />
-    {{ info.label }}
+    {{ remaining || info.label }}
   </span>
 </template>
 

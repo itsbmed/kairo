@@ -111,3 +111,16 @@ test('identity helpers', () => {
   assert.equal(initials('Onda'), 'O')
   assert.equal(initials(''), '?')
 })
+
+test('priority ordering includes extra high and normal', () => {
+  const list = ['Low', 'Normal', 'Medium', 'High', 'Extra high'].map((priority) => task({ priority }))
+  assert.deepEqual(sortTasks(list, 'priority').map((t) => t.priority), ['Extra high', 'High', 'Medium', 'Normal', 'Low'])
+})
+
+test('existing deadlines and activity dates survive normalization', () => {
+  const t = task({ date: '2026-12-20', activityDate: '2026-12-12', priority: 'Extra high' })
+  assert.equal(t.date, '2026-12-20')
+  assert.equal(t.activityDate, '2026-12-12')
+  assert.equal(t.priority, 'Extra high')
+  assert.equal(daysBetween('2026-12-11', t.date), 9)
+})
