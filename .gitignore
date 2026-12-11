@@ -1,3 +1,7 @@
 node_modules
 dist
 .DS_Store
+# Written by the dev bridge: your real workspace data and processed imports
+data/
+inbox/*
+!inbox/README.md

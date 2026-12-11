@@ -1,1 +1,21 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="theme-color" content="#f6f7f4"><title>Kairo — Make space for good work</title></head><body><div id="app"></div><script type="module" src="/src/main.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0e1310" />
+    <meta name="description" content="Kairo keeps client requests, feedback and fixes moving across agencies." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>Kairo</title>
+    <script>
+      // Apply the saved theme before the first paint so there is no flash.
+      try {
+        if (localStorage.getItem('kairo-theme') === 'light') document.documentElement.dataset.theme = 'light'
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

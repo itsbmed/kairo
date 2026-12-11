@@ -1,78 +1,748 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
-import { LayoutDashboard, Inbox, CircleCheck, Layers3, Plus, Search, SlidersHorizontal, ArrowUpRight, MoreHorizontal, Check, X, Menu, BriefcaseBusiness, Clock3, Sparkles, Trash2, Download, Upload, ListChecks } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
+import { Check, ListTodo, Menu, NotebookPen, Pencil, Plus, Search, SearchX, Sparkles, Trash2, X } from 'lucide-vue-next'
+import { STATUS_FILTERS, matchesQuery, matchesStatus, sortTasks, summarize } from './lib/tasks.js'
+import { startBridge } from './composables/useBridge.js'
+import { usePrefs } from './composables/usePrefs.js'
+import { go, linkTo, useRoute } from './composables/useRoute.js'
+import { useToast } from './composables/useToast.js'
+import { useToday } from './composables/useToday.js'
+import { useWorkspace } from './composables/useWorkspace.js'
+import AppSidebar from './components/AppSidebar.vue'
+import NoteDrawer from './components/NoteDrawer.vue'
+import NotesPanel from './components/NotesPanel.vue'
+import OverviewPanel from './components/OverviewPanel.vue'
+import ProjectGrid from './components/ProjectGrid.vue'
+import RequestBoard from './components/RequestBoard.vue'
+import RequestDrawer from './components/RequestDrawer.vue'
+import RequestList from './components/RequestList.vue'
+import RequestToolbar from './components/RequestToolbar.vue'
+import ThemeToggle from './components/ThemeToggle.vue'
+import ToastHost from './components/ToastHost.vue'
 
-const seed = [
- {id:1,title:'Update the homepage hero section',description:'Client shared new copy and wants a cleaner first impression. Check the mobile spacing too.',agency:'Northstar Studio',client:'Aperture',status:'In progress',priority:'High',date:'2026-12-12',tag:'Website'},
- {id:2,title:'Fix the contact form confirmation',description:'The success message isn’t showing after submitting the form.',agency:'Northstar Studio',client:'Maison Sol',status:'Inbox',priority:'High',date:'2026-12-13',tag:'Bug fix'},
- {id:3,title:'Add the new product photography',description:'Replace the current visuals with the final images from the shared folder.',agency:'Studio Forma',client:'Onda',status:'In progress',priority:'Medium',date:'2026-12-15',tag:'Content'},
- {id:4,title:'Review feedback on the about page',description:'Go through the notes and make a list of the requested changes.',agency:'Studio Forma',client:'Aperture',status:'Inbox',priority:'Medium',date:'',tag:'Feedback'},
- {id:5,title:'Adjust navigation on mobile',description:'Make the menu easier to use on smaller screens.',agency:'Northstar Studio',client:'Maison Sol',status:'Done',priority:'Low',date:'',tag:'Website'},
-]
-const saved = localStorage.getItem('kairo-tasks-v1')
-let initial = seed
-try { if (saved) initial = JSON.parse(saved) } catch { /* use examples */ }
-const tasks = ref(initial)
-watch(tasks, value => localStorage.setItem('kairo-tasks-v1', JSON.stringify(value)), {deep:true})
-const view = ref('Overview'), query = ref(''), filter = ref('All'), showModal = ref(false), editing = ref(null), mobileMenu = ref(false)
-const blank = () => ({title:'',description:'',agency:'',client:'',status:'Inbox',priority:'Medium',date:'',tag:''})
-const form = ref(blank())
-const newStep = ref('')
-const importInput = ref(null)
-const storageMessage = ref('')
-const today = new Date().toLocaleDateString('en-CA')
-const overdue = computed(() => tasks.value.filter(t => t.status !== 'Done' && t.date && t.date < today).length)
-const dueSoon = computed(() => tasks.value.filter(t => t.status !== 'Done' && t.date && t.date >= today).sort((a,b) => a.date.localeCompare(b.date)).slice(0, 3))
-function addStep() { const text = newStep.value.trim(); if (!text) return; if (!form.value.steps) form.value.steps = []; form.value.steps.push({ id: Date.now(), text, done: false }); newStep.value = '' }
-function exportData() { const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), tasks: tasks.value }, null, 2)], {type:'application/json'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download=`kairo-backup-${today}.json`; a.click(); URL.revokeObjectURL(url); storageMessage.value='Backup downloaded.' }
-async function importData(event) { const file=event.target.files?.[0]; if (!file) return; try { const data=JSON.parse(await file.text()); if (!Array.isArray(data.tasks) || !data.tasks.every(t => t && typeof t.title === 'string' && typeof t.client === 'string' && typeof t.agency === 'string' && ['Inbox','In progress','Waiting','Done'].includes(t.status))) throw new Error('Invalid backup'); if (confirm(`Replace your current ${tasks.value.length} requests with ${data.tasks.length} requests from this backup?`)) { tasks.value=data.tasks.map(t => ({...t,id:t.id || crypto.randomUUID()})); storageMessage.value='Backup restored.' } } catch { storageMessage.value='Could not read this backup. Please choose a Kairo backup file.' } event.target.value='' }
+const ws = useWorkspace()
+const prefs = usePrefs()
+const route = useRoute()
+const today = useToday()
+const { show } = useToast()
 
-const nav = [{name:'Overview',icon:LayoutDashboard},{name:'Inbox',icon:Inbox},{name:'In progress',icon:Clock3},{name:'Waiting',icon:Clock3},{name:'Completed',icon:CircleCheck}]
-const active = computed(() => tasks.value.filter(t=>t.status !== 'Done').length)
-const done = computed(() => tasks.value.filter(t=>t.status === 'Done').length)
-const clients = computed(() => new Set(tasks.value.map(t=>t.client.trim().toLowerCase()).filter(Boolean)).size)
-const agencies = computed(() => [...new Set(tasks.value.map(t=>t.agency).filter(Boolean))])
-const shown = computed(() => tasks.value.filter(t => {
- const matchView = view.value === 'Overview' || (view.value === 'Completed' ? t.status === 'Done' : t.status === view.value) || (view.value.startsWith('agency:') && t.agency === view.value.slice(7))
- const matchFilter = filter.value === 'All' || t.status === filter.value
- const q = query.value.toLowerCase().trim()
- return matchView && matchFilter && (!q || [t.title,t.description,t.client,t.agency,t.tag].some(x => (x || '').toLowerCase().includes(q)))
-}))
-const greeting = computed(() => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening' })
-const dateLabel = d => { if (!d) return 'No due date'; return new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}) }
-function openNew(){ editing.value=null; newStep.value=''; form.value=blank(); showModal.value=true }
-function openEdit(t){ editing.value=t.id; newStep.value=''; form.value={...t,steps:(t.steps || []).map(step => ({...step}))}; showModal.value=true }
-function save(){ if(!form.value.title.trim() || !form.value.client.trim() || !form.value.agency.trim()) return; if(editing.value) { const i=tasks.value.findIndex(t=>t.id===editing.value); tasks.value[i]={...form.value} } else tasks.value.unshift({...form.value,id:Date.now()}); showModal.value=false }
-function toggle(t){ t.status = t.status === 'Done' ? 'Inbox' : 'Done' }
-function remove(){ if(confirm('Delete this request?')) { tasks.value=tasks.value.filter(t=>t.id!==editing.value); showModal.value=false } }
-function choose(v){ view.value=v; filter.value='All'; mobileMenu.value=false }
+const query = ref('')
+const mobileNav = ref(false)
+const drawer = ref(null) // { id } to edit a task, { defaults } to create one
+const noteDrawer = ref(null) // { id }
+const toolbar = ref(null)
+
+// ---------- Where we are ----------
+const project = computed(() => (route.value.name === 'project' ? ws.projectById.value.get(route.value.id) : null))
+const agency = computed(() => {
+  if (route.value.name === 'agency') return ws.agencyById.value.get(route.value.id)
+  if (route.value.name === 'project') return project.value && ws.agencyById.value.get(project.value.agencyId)
+  return null
+})
+const page = computed(() => (project.value && agency.value ? 'project' : agency.value && route.value.name === 'agency' ? 'agency' : 'home'))
+const tab = computed(() => route.value.tab ?? 'tasks')
+
+// Unknown links (a deleted project, an old bookmark) fall back home; a single agency opens its workspace.
+watchEffect(() => {
+  const r = route.value
+  if (r.name === 'project' && !project.value) go(linkTo.home(), { replace: true })
+  else if (r.name === 'agency' && !agency.value) go(linkTo.home(), { replace: true })
+  else if (r.name === 'agency' && agency.value.single) go(linkTo.project(ws.mainProjectId(agency.value)), { replace: true })
+})
+
+// A search belongs to the page it was typed on.
+watch(
+  () => [route.value.name, route.value.id],
+  () => {
+    query.value = ''
+    renaming.value = false
+  },
+)
+
+// ---------- Derived views ----------
+// Tasks carry their place ({ project, agency, label }) so lists can show where they belong.
+const withPlace = computed(() => ws.tasks.value.map((t) => ({ ...t, place: ws.placeOf(t.projectId) })))
+
+const scoped = computed(() => {
+  if (page.value === 'project') return withPlace.value.filter((t) => t.projectId === project.value.id)
+  if (page.value === 'agency') return withPlace.value.filter((t) => t.place.agency?.id === agency.value.id)
+  return withPlace.value
+})
+const searched = computed(() => scoped.value.filter((t) => matchesQuery(t, query.value, [t.place.project?.name ?? '', t.place.agency?.name ?? ''])))
+const summary = computed(() => summarize(scoped.value, today.value))
+const counts = computed(() => Object.fromEntries(STATUS_FILTERS.map((f) => [f, searched.value.filter((t) => matchesStatus(t, f)).length])))
+const visible = computed(() => sortTasks(searched.value.filter((t) => matchesStatus(t, prefs.status)), prefs.sort))
+const boardTasks = computed(() => sortTasks(searched.value, prefs.sort))
+
+const agencyProjects = computed(() => (page.value === 'agency' ? ws.projectsOf(agency.value.id) : []))
+const projectNotes = computed(() => (page.value === 'project' ? ws.notes.value.filter((n) => n.projectId === project.value.id) : []))
+
+const editingTask = computed(() => (drawer.value?.id != null ? ws.findTask(drawer.value.id) : null))
+const editingNote = computed(() => (noteDrawer.value ? ws.notes.value.find((n) => n.id === noteDrawer.value.id) : null))
+
+// ---------- Copy ----------
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
+})
+const dateLine = computed(() => new Date(`${today.value}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+const title = computed(() => {
+  if (page.value === 'project') return agency.value.single ? agency.value.name : project.value.name
+  if (page.value === 'agency') return agency.value.name
+  return `${greeting.value}.`
+})
+
+const subline = computed(() => {
+  const s = summary.value
+  const parts = []
+  if (page.value === 'agency') parts.push(plural(agencyProjects.value.length, agency.value.unit))
+  if (s.open) parts.push(plural(s.open, 'open task'))
+  if (s.overdue.length) parts.push(`${s.overdue.length} overdue`)
+  if (s.dueToday.length) parts.push(`${s.dueToday.length} due today`)
+  if (page.value === 'project' && projectNotes.value.length) parts.push(plural(projectNotes.value.length, 'note'))
+  if (parts.length) return parts.join(' · ')
+  if (page.value === 'project') return 'Nothing here yet. Add a task or write a note.'
+  return scoped.value.length ? 'Everything is done. Enjoy the quiet.' : 'No tasks yet. Pick a project in the sidebar to start.'
+})
+
+const emptyText = computed(() => {
+  if (query.value.trim()) return { title: `No tasks match “${query.value.trim()}”`, body: prefs.status === 'All' ? 'Try another word.' : 'Try another word, or look in all statuses.' }
+  if (!scoped.value.length) return { title: 'No tasks yet', body: page.value === 'project' ? 'Add the first one, or send Claude a screenshot to import.' : 'Tasks from every project show up here.' }
+  return {
+    Open: { title: 'All caught up', body: 'Every task here is done.' },
+    Inbox: { title: 'Inbox is clear', body: 'New tasks land here until you start on them.' },
+    'In progress': { title: 'Nothing in progress', body: 'Pick something from the inbox to get going.' },
+    Waiting: { title: 'Not waiting on anyone', body: 'Tasks that need a client reply show up here.' },
+    Done: { title: 'Nothing finished yet', body: 'Completed tasks collect here.' },
+    All: { title: 'No tasks', body: '' },
+  }[prefs.status]
+})
+
+// ---------- Task actions ----------
+function openNew(defaults = {}) {
+  drawer.value = { defaults: { projectId: page.value === 'project' ? project.value.id : '', ...defaults } }
+}
+
+const openEdit = (t) => (drawer.value = { id: t.id })
+
+function onSave(fields) {
+  const { place, ...data } = fields
+  if (editingTask.value) {
+    ws.updateTask(editingTask.value.id, data)
+    show('Changes saved')
+  } else {
+    const t = ws.addTask(data)
+    if (!matchesStatus(t, prefs.status)) prefs.status = 'Open'
+    const here = page.value === 'project' && t.projectId === project.value.id
+    show(here ? 'Task added' : `Task added to ${ws.placeOf(t.projectId).label}`)
+  }
+  drawer.value = null
+}
+
+function onDelete() {
+  const t = editingTask.value
+  drawer.value = null
+  show(`Deleted “${t.title}”`, ws.removeTask(t.id))
+}
+
+function onToggle(t) {
+  const before = ws.toggleDone(t.id)
+  show(before === 'Done' ? `Moved back to ${ws.findTask(t.id).status}` : 'Marked as done', () => ws.setStatus(t.id, before))
+}
+
+function onStatus(t, status) {
+  const before = t.status
+  ws.setStatus(t.id, status)
+  show(`Moved to ${status}`, () => ws.setStatus(t.id, before))
+}
+
+// ---------- Notes ----------
+const onAddNote = (fields) => ws.addNote({ ...fields, projectId: project.value.id })
+
+function onSaveNote(fields) {
+  ws.updateNote(noteDrawer.value.id, fields)
+  noteDrawer.value = null
+}
+
+function onDeleteNote() {
+  const n = editingNote.value
+  noteDrawer.value = null
+  show(n.title ? `Deleted “${n.title}”` : 'Note deleted', ws.removeNote(n.id))
+}
+
+// ---------- Projects ----------
+function onAddProject(name) {
+  go(linkTo.project(ws.addProject(agency.value.id, name).id))
+}
+
+const renaming = ref(false)
+const newName = ref('')
+const renameInput = ref(null)
+
+async function startRename() {
+  newName.value = project.value.name
+  renaming.value = true
+  await nextTick()
+  renameInput.value?.select()
+}
+
+function confirmRename() {
+  if (renaming.value && newName.value.trim()) ws.renameProject(project.value.id, newName.value)
+  renaming.value = false
+}
+
+function deleteProject() {
+  const p = project.value
+  const a = agency.value
+  const notes = projectNotes.value.length
+  if (scoped.value.length + notes && !confirm(`Delete ${p.name} with its ${plural(scoped.value.length, 'task')} and ${plural(notes, 'note')}?`)) return
+  const undo = ws.removeProject(p.id)
+  go(linkTo.agency(a.id))
+  show(`Deleted ${p.name}`, undo)
+}
+
+// ---------- Backups ----------
+async function onImport(file) {
+  try {
+    const next = await ws.readBackup(file)
+    const undo = ws.replaceAll(next)
+    show(`Restored ${plural(next.tasks.length, 'task')} and ${plural(next.notes.length, 'note')}`, undo)
+  } catch {
+    show('That file isn’t a Kairo backup')
+  }
+}
+
+function onExport() {
+  ws.exportBackup()
+  show('Backup downloaded')
+}
+
+// ---------- Keyboard ----------
+function onKey(e) {
+  if (drawer.value || noteDrawer.value || e.metaKey || e.ctrlKey || e.altKey) return
+  if (e.target.closest?.('input, textarea, select, [contenteditable]')) return
+  if (e.key === 'n' || e.key === 'N') {
+    e.preventDefault()
+    openNew()
+  } else if (e.key === '/') {
+    e.preventDefault()
+    if (page.value === 'project' && tab.value === 'notes') document.getElementById('notes-search')?.focus()
+    else toolbar.value?.focusSearch()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  startBridge()
+})
+onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-<div class="app-shell">
-  <aside class="sidebar" :class="{open:mobileMenu}">
-    <div class="brand"><div class="brand-mark"><span></span><span></span><span></span></div><div><strong>kairo</strong><small>WORKSPACE</small></div></div>
-    <div class="workspace"><div class="workspace-icon">K</div><div><strong>My workspace</strong><small>Personal space</small></div><MoreHorizontal :size="18" /></div>
-    <div class="nav-label">WORKSPACE <span>✦</span></div>
-    <nav><button v-for="item in nav" :key="item.name" :class="{selected:view===item.name}" @click="choose(item.name)"><component :is="item.icon" :size="18"/><span>{{item.name}}</span><em v-if="item.name==='Inbox'">{{tasks.filter(t=>t.status==='Inbox').length}}</em></button></nav>
-    <div class="nav-label agencies-label">YOUR AGENCIES <span>{{agencies.length}}</span></div>
-    <nav class="agency-nav"><button v-for="(agency,i) in agencies" :key="agency" :class="{selected:view==='agency:'+agency}" @click="choose('agency:'+agency)"><span class="agency-dot" :class="'dot-'+i%4"></span><span>{{agency}}</span></button><p v-if="!agencies.length" class="no-agencies">Agencies appear when you add a request.</p></nav>
-    <div class="sidebar-bottom"><div class="data-tools"><p class="storage-notice">Saved only in this browser. Export a backup to keep your work safe.</p><p>YOUR DATA <span>ON THIS BROWSER</span></p><button @click="exportData"><Download :size="15"/> Export backup</button><button @click="importInput.click()"><Upload :size="15"/> Restore backup</button><input ref="importInput" type="file" accept="application/json,.json" hidden @change="importData"><small v-if="storageMessage" role="status">{{storageMessage}}</small></div><div class="sidebar-note"><Sparkles :size="16"/><p>A little more clarity,<br><strong>every single day.</strong></p></div><div class="profile"><div class="avatar">Y</div><div><strong>Your workspace</strong><small>Made for your flow</small></div><MoreHorizontal :size="19"/></div></div>
-  </aside>
-  <main>
-    <header class="topbar"><button class="mobile-toggle icon-button" @click="mobileMenu=!mobileMenu" aria-label="Toggle navigation"><Menu :size="20"/></button><div class="breadcrumb">Workspace <span>/</span> <strong>{{view.startsWith('agency:') ? view.slice(7) : view}}</strong></div><div class="top-actions"><span class="today">{{new Date().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}}</span><div class="avatar small-avatar">Y</div></div></header>
-    <div class="content">
-      <div class="welcome"><div><div class="eyebrow"><span></span> YOUR WORK, IN FLOW</div><h1>{{view === 'Overview' ? greeting + '.' : view.startsWith('agency:') ? view.slice(7) : view + '.'}}</h1><p>{{view === 'Overview' ? 'A little clarity for everything on your plate.' : 'All the details, right where you need them.'}}</p></div><button class="primary" @click="openNew"><Plus :size="18"/> New request</button></div>
-      <div class="stats"><div class="stat"><div class="stat-icon lavender"><Layers3 :size="19"/></div><div><span>Open requests</span><strong>{{active}}</strong></div><small>TO KEEP MOVING</small></div><div class="stat"><div class="stat-icon peach"><Clock3 :size="19"/></div><div><span>In progress</span><strong>{{tasks.filter(t=>t.status==='In progress').length}}</strong></div><small>IN THE WORKS</small></div><div class="stat"><div class="stat-icon mint"><CircleCheck :size="19"/></div><div><span>Completed</span><strong>{{done}}</strong></div><small>NICE WORK</small></div><div class="stat"><div class="stat-icon blue"><BriefcaseBusiness :size="19"/></div><div><span>Clients</span><strong>{{clients}}</strong></div><small>ACROSS AGENCIES</small></div></div>
-      <div v-if="view === 'Overview'" class="focus-panel"><div class="focus-copy"><div class="eyebrow">A LITTLE DIRECTION</div><h2>{{ overdue ? `${overdue} request${overdue === 1 ? '' : 's'} need attention` : 'Make room for good work.' }}</h2><p>{{ overdue ? 'Some due dates have passed. Open a request to update it or mark it complete.' : active ? 'Pick up where you left off. Your next steps are right here.' : 'Your workspace is clear. Capture the next request when it arrives.' }}</p></div><div class="focus-list"><span>COMING UP</span><button v-for="t in dueSoon" :key="t.id" @click="openEdit(t)"><strong>{{t.title}}</strong><small>{{dateLabel(t.date)}}</small></button><p v-if="!dueSoon.length">No upcoming due dates. You’re all caught up.</p></div></div><div class="section-heading"><div><div class="eyebrow muted">THE WORKSPACE</div><h2>Requests <span>{{shown.length}}</span></h2><p>All the little things, taken care of.</p></div><div class="view-chip"><span></span> YOUR SPACE</div></div>
-      <div class="board"><div class="board-toolbar"><div class="tabs"><button v-for="f in ['All','Inbox','In progress','Waiting','Done']" :key="f" :class="{active:filter===f}" @click="filter=f">{{f}}</button></div><div class="search"><Search :size="16"/><input v-model="query" placeholder="Search requests..." aria-label="Search requests"></div></div>
-        <div class="table-head"><span>REQUEST</span><span>CLIENT / AGENCY</span><span>STATUS</span><span>PRIORITY</span><span>DUE DATE</span><span></span></div>
-        <div v-if="!shown.length" class="empty"><div class="empty-icon"><Sparkles :size="22"/></div><h3>Nothing here right now.</h3><p>Clear space feels good. Add a request when you're ready.</p><button @click="openNew">Add a request</button></div>
-        <div v-for="t in shown" :key="t.id" class="task-row" @click="openEdit(t)"><div class="task-name"><button class="check-button" :class="{checked:t.status==='Done'}" @click.stop="toggle(t)" :aria-label="t.status==='Done'?'Mark as not done':'Mark as done'"><Check v-if="t.status==='Done'" :size="13"/></button><div><strong :class="{finished:t.status==='Done'}">{{t.title}}</strong><small>{{t.tag || 'Request'}} <span>·</span> {{t.description || 'No notes yet'}} <template v-if="t.steps?.length"> · {{t.steps.filter(s=>s.done).length}}/{{t.steps.length}} steps</template></small></div></div><div class="client-cell"><div class="client-avatar">{{t.client.charAt(0).toUpperCase()}}</div><div><strong>{{t.client}}</strong><small>{{t.agency}}</small></div></div><div><span class="status" :class="t.status.toLowerCase().replace(' ','-')"><i></i>{{t.status}}</span></div><div><span class="priority"><i :class="t.priority.toLowerCase()"></i>{{t.priority}}</span></div><div class="due">{{dateLabel(t.date)}}</div><button class="row-more" aria-label="Edit request" @click.stop="openEdit(t)"><MoreHorizontal :size="19"/></button></div>
+  <div class="shell">
+    <AppSidebar :open="mobileNav" @close="mobileNav = false" @export="onExport" @import="onImport" />
+
+    <main>
+      <header class="topbar">
+        <button type="button" class="icon-btn menu" aria-label="Open menu" @click="mobileNav = true"><Menu :size="20" /></button>
+        <nav class="crumbs" aria-label="Breadcrumb">
+          <a :href="linkTo.home()">Kairo</a>
+          <template v-if="page !== 'home'">
+            <span class="sep">/</span>
+            <a v-if="page === 'project' && !agency.single" :href="linkTo.agency(agency.id)">{{ agency.name }}</a>
+            <strong v-else>{{ agency.name }}</strong>
+          </template>
+          <template v-if="page === 'project' && !agency.single">
+            <span class="sep">/</span>
+            <strong>{{ project.name }}</strong>
+          </template>
+        </nav>
+        <div class="actions">
+          <ThemeToggle />
+          <button type="button" class="btn btn-primary" @click="openNew()">
+            <Plus :size="17" />
+            <span class="label">New task</span>
+            <kbd class="hint">N</kbd>
+          </button>
+        </div>
+      </header>
+
+      <div class="content">
+        <section class="hero">
+          <div class="eyebrow">
+            <template v-if="page === 'home'">{{ dateLine }}</template>
+            <template v-else-if="page === 'agency'">Agency</template>
+            <a v-else-if="!agency.single" :href="linkTo.agency(agency.id)">{{ agency.name }} · {{ agency.unit }}</a>
+            <template v-else>Workspace</template>
+          </div>
+          <div class="title-row">
+            <form v-if="renaming" class="rename" @submit.prevent="confirmRename">
+              <input ref="renameInput" v-model="newName" aria-label="Name" @keydown.esc="renaming = false" @blur="confirmRename" />
+              <button type="submit" class="icon-btn" aria-label="Save name"><Check :size="18" /></button>
+            </form>
+            <h1 v-else>{{ title }}</h1>
+            <div v-if="page === 'project' && !agency.single && !renaming" class="title-actions">
+              <button type="button" class="icon-btn" :aria-label="`Rename ${project.name}`" title="Rename" @click="startRename"><Pencil :size="16" /></button>
+              <button type="button" class="icon-btn danger" :aria-label="`Delete ${project.name}`" title="Delete" @click="deleteProject"><Trash2 :size="16" /></button>
+            </div>
+          </div>
+          <p>{{ subline }}</p>
+        </section>
+
+        <OverviewPanel v-if="page === 'home'" :summary="summary" @open="openEdit" @filter="(f) => ((prefs.layout = 'list'), (prefs.status = f))" />
+
+        <section v-if="page === 'agency'" class="block" :aria-label="agency.unit + 's'">
+          <h2>{{ agency.unit === 'client' ? 'Clients' : 'Projects' }}</h2>
+          <ProjectGrid :agency="agency" :projects="agencyProjects" :tasks="ws.tasks.value" :notes="ws.notes.value" @add="onAddProject" />
+        </section>
+
+        <nav v-if="page === 'project'" class="page-tabs" aria-label="Sections">
+          <a :href="linkTo.project(project.id)" :class="{ active: tab === 'tasks' }" :aria-current="tab === 'tasks' ? 'page' : undefined">
+            <ListTodo :size="16" /> Tasks <span class="num">{{ summary.open }}</span>
+          </a>
+          <a :href="linkTo.project(project.id, 'notes')" :class="{ active: tab === 'notes' }" :aria-current="tab === 'notes' ? 'page' : undefined">
+            <NotebookPen :size="16" /> Notes <span class="num">{{ projectNotes.length }}</span>
+          </a>
+          <label v-if="tab === 'notes'" class="notes-search">
+            <Search :size="15" aria-hidden="true" />
+            <input id="notes-search" v-model="query" type="search" placeholder="Search notes" aria-label="Search notes" @keydown.esc="query = ''" />
+            <button v-if="query" type="button" class="clear" aria-label="Clear search" @click="query = ''"><X :size="14" /></button>
+          </label>
+        </nav>
+
+        <NotesPanel
+          v-if="page === 'project' && tab === 'notes'"
+          :notes="projectNotes"
+          :query="query"
+          @add="onAddNote"
+          @open="(n) => (noteDrawer = { id: n.id })"
+          @pin="(n) => ws.updateNote(n.id, { pinned: !n.pinned })"
+        />
+
+        <section v-else class="work" aria-label="Tasks">
+          <h2 v-if="page !== 'project'">{{ page === 'home' ? 'All tasks' : 'Tasks' }}</h2>
+          <RequestToolbar
+            ref="toolbar"
+            v-model:query="query"
+            v-model:status="prefs.status"
+            v-model:sort="prefs.sort"
+            v-model:layout="prefs.layout"
+            :counts="counts"
+          />
+
+          <RequestList v-if="prefs.layout === 'list'" :tasks="visible" :show-project="page !== 'project'" @open="openEdit" @toggle="onToggle" @status="onStatus">
+            <div v-if="!visible.length" class="empty">
+              <div class="empty-icon"><SearchX v-if="query.trim()" :size="22" /><Sparkles v-else :size="22" /></div>
+              <h3>{{ emptyText.title }}</h3>
+              <p>{{ emptyText.body }}</p>
+              <div class="empty-actions">
+                <button v-if="query.trim()" type="button" class="btn" @click="query = ''">Clear search</button>
+                <button v-if="query.trim() && prefs.status !== 'All'" type="button" class="btn" @click="prefs.status = 'All'">Show all statuses</button>
+                <button v-if="!query.trim()" type="button" class="btn" @click="openNew(['Inbox', 'In progress', 'Waiting', 'Done'].includes(prefs.status) ? { status: prefs.status } : {})">
+                  <Plus :size="16" /> New task
+                </button>
+              </div>
+            </div>
+          </RequestList>
+          <RequestBoard v-else :tasks="boardTasks" :show-project="page !== 'project'" @open="openEdit" @status="onStatus" @add="(status) => openNew({ status })" />
+        </section>
+
+        <footer class="foot">
+          <span><kbd>N</kbd> new task</span>
+          <span><kbd>/</kbd> search</span>
+          <span><kbd>Esc</kbd> close</span>
+        </footer>
       </div>
-      <div class="footer"><span>Made for the work in between ✳</span><span>One thing at a time. You've got this.</span></div>
-    </div>
-  </main>
-  <div v-if="showModal" class="modal-backdrop" @click.self="showModal=false"><form class="modal" @submit.prevent="save"><div class="modal-top"><div><div class="eyebrow muted">{{editing ? 'THE DETAILS' : 'CAPTURE THE DETAILS'}}</div><h2>{{editing ? 'Edit request' : 'New request'}}</h2><p>Keep everything you need in one place.</p></div><button type="button" class="icon-button" @click="showModal=false" aria-label="Close"><X :size="20"/></button></div><label>Request title <input v-model="form.title" required placeholder="What needs to be done?"></label><label>Notes <textarea v-model="form.description" rows="3" placeholder="Add context, feedback, or anything worth remembering..."></textarea></label><div class="form-grid"><label>Client <input v-model="form.client" required placeholder="e.g. Aperture"></label><label>Agency <input v-model="form.agency" required placeholder="e.g. Northstar Studio"></label><label>Status <select v-model="form.status"><option>Inbox</option><option>In progress</option><option>Waiting</option><option>Done</option></select></label><label>Priority <select v-model="form.priority"><option>Low</option><option>Medium</option><option>High</option></select></label><label>Due date <input v-model="form.date" type="date"></label><label>Type <input v-model="form.tag" placeholder="e.g. Feedback"></label></div><div class="steps-section"><div class="steps-heading"><div><strong>Checklist</strong><small>Break the request into smaller steps.</small></div><span>{{(form.steps || []).filter(s=>s.done).length}} / {{(form.steps || []).length}}</span></div><div v-for="(step,index) in (form.steps || [])" :key="step.id" class="step-row"><input type="checkbox" v-model="step.done" :aria-label="`Complete ${step.text}`"><span :class="{finished:step.done}">{{step.text}}</span><button type="button" @click="form.steps.splice(index,1)" :aria-label="`Remove ${step.text}`"><X :size="15"/></button></div><div class="step-add"><input v-model="newStep" placeholder="Add a step..." @keydown.enter.prevent="addStep"><button type="button" @click="addStep">Add</button></div></div><div class="modal-actions"><button v-if="editing" type="button" class="delete" @click="remove"><Trash2 :size="16"/> Delete</button><div class="spacer"></div><button type="button" class="secondary" @click="showModal=false">Cancel</button><button class="primary" type="submit">{{editing ? 'Save changes' : 'Add request'}}</button></div></form></div>
-</div>
+    </main>
+
+    <Transition name="drawer">
+      <RequestDrawer
+        v-if="drawer"
+        :key="drawer.id ?? 'new'"
+        :task="editingTask"
+        :defaults="drawer.defaults"
+        @close="drawer = null"
+        @save="onSave"
+        @delete="onDelete"
+      />
+    </Transition>
+    <Transition name="drawer">
+      <NoteDrawer
+        v-if="editingNote"
+        :key="editingNote.id"
+        :note="editingNote"
+        :place="ws.placeOf(editingNote.projectId).label"
+        @close="noteDrawer = null"
+        @save="onSaveNote"
+        @delete="onDeleteNote"
+      />
+    </Transition>
+    <button type="button" class="fab btn btn-primary" aria-label="New task" @click="openNew()"><Plus :size="24" /></button>
+    <ToastHost />
+  </div>
 </template>
+
+<style scoped>
+main {
+  margin-left: var(--sidebar);
+  min-width: 0;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 40px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+}
+
+.menu {
+  display: none;
+  margin-left: -8px;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.crumbs a {
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.crumbs a:hover {
+  color: var(--heading);
+}
+
+.crumbs strong {
+  color: var(--heading);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sep {
+  opacity: 0.5;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.content {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 40px 40px 32px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+
+.fab {
+  display: none;
+}
+
+.hero .eyebrow a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.hero .eyebrow a:hover {
+  text-decoration: underline;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 6px;
+  min-width: 0;
+}
+
+.hero h1 {
+  min-width: 0;
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.title-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.hero:hover .title-actions,
+.title-actions:focus-within {
+  opacity: 1;
+}
+
+.title-actions .danger:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.rename {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.rename input {
+  flex: 1;
+  min-width: 0;
+  max-width: 640px;
+  padding: 0 10px;
+  margin-left: -11px;
+  border: 1px solid var(--accent-text);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  color: var(--heading);
+  font: 800 clamp(30px, 4vw, 42px) / 1.25 var(--display);
+  letter-spacing: -0.04em;
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.hero p {
+  margin: 0;
+  font-size: 15px;
+  color: var(--text-soft);
+}
+
+.block,
+.work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+.block h2,
+.work h2 {
+  font-size: 18px;
+}
+
+.page-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.page-tabs a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-soft);
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.page-tabs a:hover {
+  color: var(--heading);
+}
+
+.page-tabs a.active {
+  color: var(--heading);
+  border-color: var(--accent-text);
+}
+
+.page-tabs a.active svg {
+  color: var(--accent-text);
+}
+
+.page-tabs span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.notes-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0 0 6px auto;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  color: var(--muted);
+}
+
+.notes-search:focus-within {
+  border-color: var(--accent-text);
+  box-shadow: var(--focus);
+}
+
+.notes-search input {
+  width: 180px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--heading);
+  font-size: 13px;
+}
+
+.notes-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.clear {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text-soft);
+}
+
+.empty {
+  padding: 56px 20px;
+  text-align: center;
+}
+
+.empty-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.empty h3 {
+  margin: 14px 0 4px;
+  font-size: 17px;
+}
+
+.empty p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.foot {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  padding-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.foot kbd {
+  margin-right: 4px;
+}
+
+@media (hover: none) {
+  .title-actions {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 860px) {
+  main {
+    margin-left: 0;
+  }
+
+  .menu {
+    display: grid;
+  }
+
+  .topbar {
+    padding: 0 20px;
+  }
+
+  .content {
+    padding: 28px 28px 32px;
+  }
+}
+
+@media (max-width: 760px) {
+  .content {
+    padding: 24px 16px 96px;
+    gap: 22px;
+  }
+
+  .topbar {
+    padding: 0 16px;
+    height: 58px;
+  }
+
+  .hint,
+  .foot {
+    display: none;
+  }
+
+  .title-actions {
+    opacity: 1;
+  }
+
+  .notes-search {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .notes-search input {
+    width: 100%;
+  }
+
+  /* On phones the add button floats above the content. */
+  .actions .btn-primary {
+    display: none;
+  }
+
+  .fab {
+    display: grid;
+    position: fixed;
+    right: 16px;
+    bottom: calc(20px + env(safe-area-inset-bottom));
+    z-index: 15;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border-radius: 18px;
+    box-shadow: var(--pop-shadow);
+  }
+}
+</style>

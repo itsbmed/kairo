@@ -1,0 +1,416 @@
+/*
+  Kairo — calm sage workspace.
+  Dark by default, with a light "paper" theme. Lime sage is the only loud colour; status colours stay soft.
+*/
+@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/dm-sans';
+
+/* ---------- Tokens ---------- */
+:root {
+  --font: 'DM Sans Variable', 'DM Sans', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --display: 'Manrope Variable', 'Manrope', var(--font);
+  --tabular: 'tnum' 1, 'lnum' 1;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --sidebar: 256px;
+  --radius-lg: 18px;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --control: 40px;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0e1310;
+  --bg-glow: rgba(190, 228, 150, 0.07);
+  --raised: #121914;
+  --surface: #161e19;
+  --surface-2: #1b241e;
+  --hover: rgba(200, 230, 190, 0.05);
+  --well: #111813;
+  --line: rgba(200, 230, 190, 0.08);
+  --line-strong: rgba(200, 230, 190, 0.15);
+
+  --heading: #f3f7f0;
+  --text: #dbe5d7;
+  --text-soft: #b0bdab;
+  --muted: #84927f;
+
+  --accent: #c8e6a6;
+  --accent-hover: #d9f0bf;
+  --accent-ink: #18240f;
+  --accent-text: #c8e6a6;
+  --accent-soft: rgba(200, 230, 166, 0.12);
+
+  --danger: #f2a497;
+  --danger-soft: rgba(242, 164, 151, 0.12);
+  --warn: #f0c98c;
+  --warn-soft: rgba(240, 201, 140, 0.12);
+
+  --st-inbox: #c4cec1;
+  --st-inbox-bg: rgba(196, 206, 193, 0.1);
+  --st-progress: #f0c98c;
+  --st-progress-bg: rgba(240, 201, 140, 0.12);
+  --st-waiting: #cdb9f2;
+  --st-waiting-bg: rgba(205, 185, 242, 0.12);
+  --st-done: #a8d79f;
+  --st-done-bg: rgba(168, 215, 159, 0.12);
+
+  --hue-0: #a8d79f;
+  --hue-1: #efbf9e;
+  --hue-2: #cdb9f2;
+  --hue-3: #9fc8ea;
+  --hue-4: #eeaabf;
+  --hue-5: #e3d08f;
+  --hue-alpha: 0.2;
+
+  --card-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 18px 40px -24px rgba(0, 0, 0, 0.7);
+  --pop-shadow: 0 24px 80px -20px rgba(0, 0, 0, 0.75);
+  --scrim: rgba(5, 8, 6, 0.62);
+  --focus: 0 0 0 3px rgba(200, 230, 166, 0.35);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f0;
+  --bg-glow: rgba(150, 190, 110, 0.14);
+  --raised: #fafbf7;
+  --surface: #ffffff;
+  --surface-2: #f7f8f4;
+  --hover: rgba(40, 60, 30, 0.035);
+  --well: #f6f7f3;
+  --line: rgba(30, 45, 25, 0.09);
+  --line-strong: rgba(30, 45, 25, 0.16);
+
+  --heading: #18211a;
+  --text: #2b352c;
+  --text-soft: #4e5a4d;
+  --muted: #6f7b6c;
+
+  --accent: #2d3d29;
+  --accent-hover: #3d5238;
+  --accent-ink: #eef6e4;
+  --accent-text: #4b6b37;
+  --accent-soft: rgba(90, 130, 60, 0.12);
+
+  --danger: #b5483a;
+  --danger-soft: rgba(181, 72, 58, 0.09);
+  --warn: #a8691a;
+  --warn-soft: rgba(200, 130, 30, 0.12);
+
+  --st-inbox: #5d6a5a;
+  --st-inbox-bg: rgba(93, 106, 90, 0.1);
+  --st-progress: #9a6212;
+  --st-progress-bg: rgba(214, 150, 50, 0.15);
+  --st-waiting: #6e52a8;
+  --st-waiting-bg: rgba(130, 100, 200, 0.12);
+  --st-done: #3f7a3a;
+  --st-done-bg: rgba(80, 150, 70, 0.12);
+
+  --hue-0: #4f8746;
+  --hue-1: #b06a3d;
+  --hue-2: #7558ad;
+  --hue-3: #3d77a8;
+  --hue-4: #b04f6e;
+  --hue-5: #8f7a22;
+  --hue-alpha: 0.12;
+
+  --card-shadow: 0 1px 2px rgba(30, 45, 25, 0.04), 0 12px 32px -20px rgba(30, 45, 25, 0.18);
+  --pop-shadow: 0 30px 80px -24px rgba(30, 45, 25, 0.35);
+  --scrim: rgba(24, 33, 26, 0.32);
+  --focus: 0 0 0 3px rgba(75, 107, 55, 0.3);
+}
+
+/* ---------- Base ---------- */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(1100px 520px at 70% -12%, var(--bg-glow), transparent 70%), var(--bg);
+  background-attachment: fixed;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Text fields draw their own focus state (see .input and the search/title fields). */
+:focus-visible {
+  outline: none;
+}
+
+:where(button, a, select, summary, [tabindex]):focus-visible {
+  box-shadow: var(--focus);
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  color: var(--heading);
+  margin: 0;
+  letter-spacing: -0.02em;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.num {
+  font-feature-settings: var(--tabular);
+}
+
+kbd {
+  font: 600 11px/1 var(--font);
+  min-width: 20px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---------- Buttons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--control);
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    transform 0.15s var(--ease);
+}
+
+.btn:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-primary kbd {
+  color: inherit;
+  border-color: currentColor;
+  opacity: 0.45;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.btn-danger {
+  color: var(--danger);
+}
+
+.btn-danger:hover {
+  background: var(--danger-soft);
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.icon-btn:hover {
+  background: var(--hover);
+  color: var(--heading);
+}
+
+/* ---------- Fields ---------- */
+.input {
+  width: 100%;
+  height: var(--control);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  color: var(--heading);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+textarea.input {
+  height: auto;
+  padding: 10px 12px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.input::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.input:hover {
+  border-color: var(--muted);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent-text);
+  box-shadow: var(--focus);
+}
+
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+select.input {
+  appearance: none;
+  padding-right: 32px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 17px) 50%,
+    calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+input[type='date'].input::-webkit-calendar-picker-indicator {
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+[data-theme='dark'] input[type='date'].input::-webkit-calendar-picker-indicator,
+:root:not([data-theme]) input[type='date'].input::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
+/* ---------- Shared tones ---------- */
+.st-inbox {
+  --st: var(--st-inbox);
+  --st-bg: var(--st-inbox-bg);
+}
+.st-in-progress {
+  --st: var(--st-progress);
+  --st-bg: var(--st-progress-bg);
+}
+.st-waiting {
+  --st: var(--st-waiting);
+  --st-bg: var(--st-waiting-bg);
+}
+.st-done {
+  --st: var(--st-done);
+  --st-bg: var(--st-done-bg);
+}
+
+.hue-0 {
+  --hue: var(--hue-0);
+}
+.hue-1 {
+  --hue: var(--hue-1);
+}
+.hue-2 {
+  --hue: var(--hue-2);
+}
+.hue-3 {
+  --hue: var(--hue-3);
+}
+.hue-4 {
+  --hue: var(--hue-4);
+}
+.hue-5 {
+  --hue: var(--hue-5);
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--hue) calc(var(--hue-alpha) * 100%), transparent);
+  color: var(--hue);
+  font: 700 11px/1 var(--display);
+  letter-spacing: 0.02em;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
