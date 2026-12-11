@@ -16,13 +16,13 @@ Keep every task and note in its place (agency → project or client) and visible
 
 - Pages: Home (overview of everything), Agency (project/client cards + tasks), Project (Tasks and Notes tabs). Single agencies such as IDE open straight to their workspace.
 - Tasks and notes are edited in side panels. Reversible actions use an undo toast instead of confirm dialogs.
-- Data lives in localStorage (`kairo-data-v2`, migrated from `kairo-tasks-v1`). JSON backups move it between browsers.
+- Data lives in Upstash Redis via `/api/data` (Vercel function), with each browser's localStorage (`kairo-data-v2`) as the working copy. Without the cloud it works from localStorage alone.
 - In dev, `server/kairo-bridge.js` connects the app to `inbox/` (imports, usually written by Claude from screenshots) and `data/kairo.json` (a mirror). See CLAUDE.md.
 
 ## Capabilities and Constraints
 
 - Vue 3 + Vite, client-only. `src/lib` is plain JS with no UI and is tested with `npm test`.
-- No accounts, sync or sharing. Copy must not suggest otherwise.
+- One person, one workspace: no accounts or sharing. Access to the cloud copy is one secret key (`KAIRO_KEY`), on top of Vercel's login protection.
 - Old data and backups (`version: 1`) must stay readable; `migrateV1` upgrades them.
 - Language: English.
 
@@ -36,5 +36,5 @@ Keep every task and note in its place (agency → project or client) and visible
 
 1. **What's late comes first.** Overdue and due-today work is always visible without searching.
 2. **Fast to capture.** A new task is one key (`N`) away, and a screenshot sent to Claude is enough to import a batch.
-3. **Nothing is lost by accident.** Every reversible action can be undone, and the data notice stays honest about local storage.
+3. **Nothing is lost by accident.** Every reversible action can be undone, changes merge instead of overwriting, and the sidebar always says honestly where the data is saved.
 4. **One place per thing.** Where something lives comes from the page (agency, project), status from the toolbar. No two controls fight over the same filter.

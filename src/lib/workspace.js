@@ -53,7 +53,8 @@ function normalizeAgency(raw) {
 }
 
 function normalizeProject(raw, now = Date.now()) {
-  return { id: String(raw.id ?? newId()), agencyId: String(raw.agencyId ?? ''), name: String(raw.name ?? ''), createdAt: raw.createdAt ?? now }
+  const createdAt = raw.createdAt ?? now
+  return { id: String(raw.id ?? newId()), agencyId: String(raw.agencyId ?? ''), name: String(raw.name ?? ''), createdAt, updatedAt: raw.updatedAt ?? createdAt }
 }
 
 // Fills gaps and repairs links: every single agency gets its project, and anything pointing at a
@@ -74,6 +75,8 @@ export function normalizeData(raw = {}) {
     tasks: (Array.isArray(raw.tasks) ? raw.tasks : []).map((t) => normalizeTask(t)).filter((t) => projectIds.has(t.projectId)),
     notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => normalizeNote(n)).filter((n) => projectIds.has(n.projectId)),
     imports: Array.isArray(raw.imports) ? raw.imports.filter((i) => i && typeof i.id === 'string') : [],
+    // Deleted ids with the time they were deleted, so a sync doesn't bring them back (see sync.js).
+    removed: Object.fromEntries(Object.entries(raw.removed && typeof raw.removed === 'object' ? raw.removed : {}).filter(([, at]) => typeof at === 'number')),
   }
 }
 

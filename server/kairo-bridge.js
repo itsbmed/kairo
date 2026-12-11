@@ -4,11 +4,15 @@
 //                           then moved to inbox/applied/
 //   data/kairo.json       ← a mirror of the app's data, written on every change, so tools can see
 //                           which agencies and projects exist
+//   /api/data             ↔ the same cloud storage as the live site, when .env.local has the
+//                           Upstash credentials (no key needed on localhost)
 //
 // Only runs with `npm run dev` / `npm run preview`. A deployed build has no bridge and the app
 // simply works from browser storage.
 import fs from 'node:fs'
 import path from 'node:path'
+import { loadEnv } from 'vite'
+import { handle } from './cloud.js'
 
 export function kairoBridge({ root = process.cwd() } = {}) {
   const inboxDir = path.join(root, 'inbox')
@@ -50,8 +54,11 @@ export function kairoBridge({ root = process.cwd() } = {}) {
     })
   }
 
+  const env = loadEnv('development', root, '')
+
   async function middleware(req, res, next) {
     const url = new URL(req.url, 'http://localhost')
+    if (url.pathname === '/api/data') return handle(req, res, env, { local: true })
     if (!url.pathname.startsWith('/api/kairo/')) return next()
     try {
       if (req.method === 'GET' && url.pathname === '/api/kairo/inbox') return send(res, 200, { files: pending() })

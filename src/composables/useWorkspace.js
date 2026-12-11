@@ -1,5 +1,5 @@
-// The workspace store: agencies, projects, tasks and notes, saved to this browser.
-// Data from the first version (flat requests under `kairo-tasks-v1`) is migrated once.
+// The workspace store: agencies, projects, tasks and notes, saved to this browser and, when the
+// cloud is set up, synced by useCloud.js. Data from the first version (`kairo-tasks-v1`) is migrated once.
 import { computed, ref, watch } from 'vue'
 import { read, write } from '../lib/storage.js'
 import { localDate, newId, normalizeTask } from '../lib/tasks.js'
@@ -17,6 +17,10 @@ function load() {
 
 const data = ref(load())
 const saveFailed = ref(false)
+// Set by changes that must replace the cloud copy instead of merging with it: restoring a backup
+// or undoing a bulk change. useCloud.js clears it after the next upload.
+const overwriteCloud = ref(read('kairo-overwrite-cloud', false))
+watch(overwriteCloud, (value) => write('kairo-overwrite-cloud', value))
 
 watch(data, (value) => (saveFailed.value = !write(KEY, value)), { deep: true, immediate: true })
 
@@ -72,12 +76,23 @@ function toggleDone(id) {
   return before
 }
 
-// Removing returns a function that puts things back.
+// Deleted ids are remembered (tombstones), so syncing with another device doesn't bring them back.
+function bury(ids) {
+  const now = Date.now()
+  for (const id of ids) data.value.removed[id] = now
+}
+
+// Removing returns a function that puts things back. The restored item counts as just edited,
+// so it outranks its own tombstone on other devices.
 function removeFrom(list, id) {
   const i = list.findIndex((x) => x.id === id)
   if (i === -1) return () => {}
   const [removed] = list.splice(i, 1)
-  return () => list.splice(Math.min(i, list.length), 0, removed)
+  bury([id])
+  return () => {
+    delete data.value.removed[id]
+    list.splice(Math.min(i, list.length), 0, { ...removed, updatedAt: Date.now() })
+  }
 }
 
 const removeTask = (id) => removeFrom(data.value.tasks, id)
@@ -101,30 +116,38 @@ function addProject(agencyId, name) {
   const clean = name.trim()
   const existing = data.value.projects.find((p) => p.agencyId === agencyId && p.name.toLowerCase() === clean.toLowerCase())
   if (existing) return existing
-  const project = { id: newId(), agencyId, name: clean, createdAt: Date.now() }
+  const now = Date.now()
+  const project = { id: newId(), agencyId, name: clean, createdAt: now, updatedAt: now }
   data.value.projects.push(project)
   return project
 }
 
 function renameProject(id, name) {
   const p = projectById.value.get(id)
-  if (p && name.trim()) p.name = name.trim()
+  if (!p || !name.trim()) return
+  p.name = name.trim()
+  p.updatedAt = Date.now()
 }
 
 // Deletes a project with its tasks and notes. The undo restores all three.
 function removeProject(id) {
   return snapshot(() => {
+    bury([id, ...data.value.tasks.filter((t) => t.projectId === id).map((t) => t.id), ...data.value.notes.filter((n) => n.projectId === id).map((n) => n.id)])
     data.value.projects = data.value.projects.filter((p) => p.id !== id)
     data.value.tasks = data.value.tasks.filter((t) => t.projectId !== id)
     data.value.notes = data.value.notes.filter((n) => n.projectId !== id)
   })
 }
 
-// Runs a change and returns an undo that restores the data from before it.
+// Runs a change and returns an undo that restores the data from before it. The restored copy
+// replaces the cloud's on the next sync, since it is exactly the state the user wants back.
 function snapshot(change) {
   const before = JSON.parse(JSON.stringify(data.value))
   change()
-  return () => (data.value = normalizeData(before))
+  return () => {
+    data.value = normalizeData(before)
+    overwriteCloud.value = true
+  }
 }
 
 // ---------- Imports and backups ----------
@@ -160,7 +183,16 @@ async function readBackup(file) {
   return readBackupData(parsed)
 }
 
-const replaceAll = (next) => snapshot(() => (data.value = next))
+function replaceAll(next) {
+  const undo = snapshot(() => (data.value = next))
+  overwriteCloud.value = true
+  return undo
+}
+
+// Used by the cloud sync to take over a newer copy without counting it as a local change.
+function setFromCloud(next) {
+  data.value = normalizeData(next)
+}
 
 export function useWorkspace() {
   return {
@@ -191,5 +223,7 @@ export function useWorkspace() {
     exportBackup,
     readBackup,
     replaceAll,
+    overwriteCloud,
+    setFromCloud,
   }
 }

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect
 import { Check, ListTodo, Menu, NotebookPen, Pencil, Plus, Search, SearchX, Sparkles, Trash2, X } from 'lucide-vue-next'
 import { STATUS_FILTERS, matchesQuery, matchesStatus, sortTasks, summarize } from './lib/tasks.js'
 import { startBridge } from './composables/useBridge.js'
+import { startCloud } from './composables/useCloud.js'
 import { usePrefs } from './composables/usePrefs.js'
 import { go, linkTo, useRoute } from './composables/useRoute.js'
 import { useToast } from './composables/useToast.js'
@@ -236,6 +237,7 @@ function onKey(e) {
 onMounted(() => {
   window.addEventListener('keydown', onKey)
   startBridge()
+  startCloud()
 })
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>

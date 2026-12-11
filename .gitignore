@@ -1,6 +1,9 @@
 node_modules
 dist
 .DS_Store
+.vercel
+# Secrets: Upstash credentials and the Kairo key
+.env*.local
 # Written by the dev bridge: your real workspace data and processed imports
 data/
 inbox/*

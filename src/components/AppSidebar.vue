@@ -1,9 +1,10 @@
 <script setup>
 import { computed, nextTick, ref } from 'vue'
-import { ChevronRight, Download, HardDrive, House, Plus, TriangleAlert, Upload, X } from 'lucide-vue-next'
+import { ChevronRight, Cloud, CloudOff, Download, HardDrive, House, KeyRound, LoaderCircle, Plus, TriangleAlert, Upload, X } from 'lucide-vue-next'
 import { hueFor, initials } from '../lib/tasks.js'
 import { go, linkTo, useRoute } from '../composables/useRoute.js'
 import { useBridge } from '../composables/useBridge.js'
+import { useCloud } from '../composables/useCloud.js'
 import { useWorkspace } from '../composables/useWorkspace.js'
 import { read, write } from '../lib/storage.js'
 
@@ -12,6 +13,25 @@ const emit = defineEmits(['close', 'export', 'import'])
 
 const { agencies, tasks, projectsOf, projectById, mainProjectId, addProject, saveFailed } = useWorkspace()
 const { connected } = useBridge()
+const cloud = useCloud()
+const keyInput = ref('')
+
+// What the storage box says, depending on the cloud sync state.
+const storage = computed(() => {
+  const s = cloud.status.value
+  if (saveFailed.value) return { icon: TriangleAlert, title: 'Not saving', text: 'This browser isn’t saving changes. Export a backup before you close the tab.', tone: 'warn' }
+  if (s === 'synced') return { icon: Cloud, title: 'Saved in the cloud', text: 'The same workspace on every device you use.', tone: 'ok' }
+  if (s === 'syncing') return { icon: LoaderCircle, title: 'Syncing…', text: 'Saving your latest changes to the cloud.', tone: 'busy' }
+  if (s === 'offline') return { icon: CloudOff, title: 'Offline', text: 'Changes are kept in this browser and sync when you’re back online.', tone: 'warn' }
+  if (s === 'needs-key') return { icon: KeyRound, title: 'Connect to the cloud', text: 'Enter your Kairo key once in this browser to sync.', tone: 'key' }
+  if (s === 'error') return { icon: TriangleAlert, title: 'Sync failed', text: `${cloud.message.value || 'The cloud didn’t answer.'} Your changes are safe here; Kairo retries on its own.`, tone: 'warn' }
+  return { icon: HardDrive, title: 'Saved in this browser', text: 'Export a backup to move your work or keep it safe.', tone: '' }
+})
+
+function connect() {
+  if (keyInput.value.trim()) cloud.setKey(keyInput.value)
+  keyInput.value = ''
+}
 const route = useRoute()
 const fileInput = ref(null)
 
@@ -139,13 +159,16 @@ function pick(event) {
       </div>
     </nav>
 
-    <div class="data">
-      <div class="data-head">
-        <HardDrive :size="15" />
-        <span>Saved in this browser</span>
+    <div class="data" :class="storage.tone">
+      <div class="data-head" role="status">
+        <component :is="storage.icon" :size="15" :class="{ spin: storage.tone === 'busy' }" />
+        <span>{{ storage.title }}</span>
       </div>
-      <p v-if="saveFailed" class="warn"><TriangleAlert :size="14" /> This browser isn’t saving changes. Export a backup before you close the tab.</p>
-      <p v-else>Export a backup to move your work or keep it safe.</p>
+      <p>{{ storage.text }}</p>
+      <form v-if="cloud.status.value === 'needs-key'" class="key-form" @submit.prevent="connect">
+        <input v-model="keyInput" type="password" autocomplete="off" placeholder="Kairo key" aria-label="Kairo key" />
+        <button type="submit" class="btn btn-primary">Connect</button>
+      </form>
       <p v-if="connected" class="bridge"><i></i> Import inbox connected</p>
       <div class="data-actions">
         <button type="button" class="btn" @click="emit('export')"><Download :size="15" /> Export</button>
@@ -389,12 +412,57 @@ function pick(event) {
   color: var(--muted);
 }
 
-.data .warn {
+.data.ok .data-head svg {
+  color: var(--st-done);
+}
+
+.data.warn .data-head,
+.data.warn .data-head svg {
   color: var(--danger);
 }
 
-.warn svg {
-  vertical-align: -2px;
+.data.key {
+  border-color: color-mix(in srgb, var(--accent-text) 40%, transparent);
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.key-form {
+  display: flex;
+  gap: 6px;
+  margin: -4px 0 12px;
+}
+
+.key-form input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--well);
+  color: var(--heading);
+  font-size: 13px;
+  outline: none;
+}
+
+.key-form input:focus {
+  border-color: var(--accent-text);
+  box-shadow: var(--focus);
+}
+
+.key-form .btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
 }
 
 .data .bridge {
